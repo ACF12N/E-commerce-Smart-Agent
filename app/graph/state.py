@@ -15,6 +15,9 @@ class AgentState(TypedDict):
     
     # 检索到的知识 
     context:  List[str]
+
+    # 政策版本裁决说明（确定性生成，generate 末尾追加，保证旧版失效声明不依赖模型）
+    policy_version_notes: List[str]
     
     # 查到的订单数据 
     order_data: Optional[dict]

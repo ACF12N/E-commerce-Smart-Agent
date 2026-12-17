@@ -27,10 +27,19 @@ from app.graph.order_reply import order_detail_reply, order_summary, reference_d
 from app.graph.state import AgentState
 from app.models.knowledge import KnowledgeChunk
 from app.services.commerce_client import CommerceAPIError, CommerceClient
+from app.services.policy_registry import arbitrate_versions, format_citation
+from datetime import datetime, timezone
 
 SIMILARITY_THRESHOLD = 0.5
+# Fetch more candidates than the final context budget so version arbitration
+# can see superseded siblings before selecting the newest effective version.
+RETRIEVAL_CANDIDATE_LIMIT = 12
+MAX_POLICY_CONTEXT_CHUNKS = 5
 NO_VERIFIED_EVIDENCE_ANSWER = (
     "暂时无法核实这个问题。请从商品或订单详情页发起咨询，或联系人工客服。"
+)
+NO_ACTIVE_POLICY_VERSION_ANSWER = (
+    "检索到的政策版本均已失效或尚未生效，无法作为回答依据。请转人工客服核实最新规则。"
 )
 
 
@@ -153,7 +162,13 @@ def extract_reason(question: str) -> str:
 
 
 async def retrieve(state: AgentState) -> dict:
-    """Retrieve policy context with source, version, and chunk citations."""
+    """Retrieve policy context with source, version, and chunk citations.
+
+    Vector candidates pass a deterministic version-arbitration layer: expired
+    or superseded versions are never cited, conflicts resolve by effective
+    date, and an all-inactive result refuses instead of answering from stale
+    policy text.
+    """
     try:
         query_vector = await embedding_model.aembed_query(redact_pii(state["question"]))
     except httpx.HTTPError as exc:
@@ -166,21 +181,17 @@ async def retrieve(state: AgentState) -> dict:
             select(KnowledgeChunk, distance)
             .where(KnowledgeChunk.is_active)  # type: ignore
             .order_by(distance)
-            .limit(5)
+            .limit(RETRIEVAL_CANDIDATE_LIMIT)
         )).all()
+    candidates = [(chunk, score) for chunk, score in rows if score < SIMILARITY_THRESHOLD]
+    arbitration = arbitrate_versions(candidates, datetime.now(timezone.utc))
+    if arbitration.refused:
+        return {"context": [], "answer": NO_ACTIVE_POLICY_VERSION_ANSWER,
+                "policy_version_notes": arbitration.notes}
     context = []
-    for chunk, score in rows:
-        if score < SIMILARITY_THRESHOLD:
-            version = chunk.meta_data.get("version", "unknown")
-            document_id = chunk.meta_data.get("document_id")
-            citation = f"[citation source={chunk.source}; version={version}; chunk_id={chunk.id}"
-            if document_id:
-                citation += f"; document_id={document_id}"
-            citation += "]"
-            context.append(
-                f"{chunk.content}\n{citation}"
-            )
-    return {"context": context}
+    for chunk in arbitration.selected[:MAX_POLICY_CONTEXT_CHUNKS]:
+        context.append(f"{chunk.content}\n{format_citation(chunk)}")
+    return {"context": context, "policy_version_notes": arbitration.notes}
 
 
 async def generate(state: AgentState) -> dict:
@@ -272,6 +283,11 @@ async def generate(state: AgentState) -> dict:
         missing = [citation for citation in citations if citation not in answer]
         if missing:
             answer += "\n\nSources:\n" + "\n".join(missing)
+    # Version-arbitration notes are appended deterministically so the answer
+    # always states which policy version governs, even if the model omits it.
+    notes = state.get("policy_version_notes") or []
+    if notes:
+        answer += "\n\n" + "\n".join(notes)
     return {"answer": answer}
 
 
