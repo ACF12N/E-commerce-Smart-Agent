@@ -18,6 +18,7 @@ import app.graph.workflow as workflow_module
 from app.api.v1.admin import router as admin_router
 from app.api.v1.after_sales import router as after_sales_router
 from app.services.handoff import expire_waiting_threads
+from app.events.agent_outbox import publish_pending_events
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -25,12 +26,18 @@ async def lifespan(app: FastAPI):
     async with AsyncRedisSaver.from_conn_string(settings.REDIS_URL) as saver:
         workflow_module.app_graph = compile_app_graph(saver)
         expiry_task = asyncio.create_task(expire_waiting_threads())
+        # P0-4: publish Agent-domain outbox events only when a broker is configured.
+        outbox_task = asyncio.create_task(publish_pending_events()) if settings.RABBITMQ_URL else None
         try:
             yield
         finally:
             expiry_task.cancel()
             with suppress(asyncio.CancelledError):
                 await expiry_task
+            if outbox_task:
+                outbox_task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await outbox_task
             workflow_module.app_graph = None
 
 

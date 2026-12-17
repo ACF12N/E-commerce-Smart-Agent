@@ -158,6 +158,58 @@ export default function AgentDesk() {
   </QueueClock>;
 }
 
+type QaReview = {
+  id: number; thread_id: string; status: string; summary: string; category: string;
+  sentiment: string; risk_level: string; needs_human_review: string[]; suggested_actions: string[];
+  policy_refs: { policy_id: string; version: string }[]; review_mark?: string | null; created_at: string;
+};
+// P0-4 read-only QA panel: results are advisory; only the human mark writes.
+function QaPanel({ threadId }: { threadId: string }) {
+  const [reviews, setReviews] = useState<QaReview[]>([]);
+  const [state, setState] = useState<"loading" | "ready" | "error">("loading");
+  const [busy, setBusy] = useState(false);
+  async function load() {
+    setState("loading");
+    try {
+      const res = await fetch("/api/qa-reviews?thread_id=" + encodeURIComponent(threadId), { cache: "no-store" });
+      if (!res.ok) throw Error();
+      setReviews(await res.json()); setState("ready");
+    } catch { setState("error"); }
+  }
+  useEffect(() => { void load(); }, [threadId]);
+  async function mark(id: number, mark: "reviewed" | "misjudged") {
+    if (busy) return;
+    setBusy(true);
+    await post("/api/qa-reviews/" + id + "/mark", { mark });
+    await load();
+    setBusy(false);
+  }
+  const latest = reviews[0];
+  return <section className="qa-panel" aria-label="质检结果">
+    <div className="row"><h3><Icon name="note"/>质检（只读）</h3><button className="more" onClick={() => void load()}>刷新</button></div>
+    {state === "error" && <p className="hint">质检结果加载失败，请稍后重试。</p>}
+    {state === "ready" && !latest && <p className="hint">该会话暂无质检记录；交还智能客服后异步生成。</p>}
+    {latest && <>
+      <dl>
+        <dt>状态</dt><dd>{latest.status === "completed" ? "已完成" : "模型失败，需人工复核"}</dd>
+        <dt>分类</dt><dd>{latest.category}</dd>
+        <dt>风险</dt><dd>{latest.risk_level}</dd>
+        <dt>情绪</dt><dd>{latest.sentiment}</dd>
+        {latest.review_mark && <><dt>人工标记</dt><dd>{latest.review_mark === "reviewed" ? "已复核" : "误判"}</dd></>}
+      </dl>
+      {latest.summary && <p className="question">{latest.summary}</p>}
+      {latest.needs_human_review.length > 0 && <><p><strong>需人工核对</strong></p><ul>{latest.needs_human_review.map((item, i) => <li key={i}>{item}</li>)}</ul></>}
+      {latest.suggested_actions.length > 0 && <><p><strong>建议动作（仅供参考）</strong></p><ul>{latest.suggested_actions.map((item, i) => <li key={i}>{item}</li>)}</ul></>}
+      {latest.policy_refs.length > 0 && <p className="hint">适用政策：{latest.policy_refs.map(p => p.policy_id + " " + p.version).join("、")}</p>}
+      <div className="row">
+        <button className="outline" disabled={busy} onClick={() => void mark(latest.id, "reviewed")}>已复核</button>
+        <button className="outline" disabled={busy} onClick={() => void mark(latest.id, "misjudged")}>误判</button>
+      </div>
+      <small>质检建议不触发退款、处罚或给顾客发消息。</small>
+    </>}
+  </section>;
+}
+
 type ConversationProps = { thread: Thread; operators: Operator[]; refresh: () => Promise<void>; back: () => void };
 function Conversation({ thread, operators, refresh, back }: ConversationProps) {
   const [messages, setMessages] = useState<Message[]>([]);
@@ -285,6 +337,7 @@ function Conversation({ thread, operators, refresh, back }: ConversationProps) {
           <button className="outline" disabled={sending}>确认转交</button>
         </form> : <p>暂无其他可选坐席</p>)}
       </> : <p className="hint">{thread.mode === "human" ? "仅当前接待坐席可回复或添加备注。" : "接管后可以回复顾客、记录内部备注或转交给其他坐席。"}</p>}
+      <QaPanel threadId={thread.thread_id}/>
       {details && error && <p role="alert">{error}</p>}
     </aside>
   </>;

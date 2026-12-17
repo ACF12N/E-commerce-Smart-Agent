@@ -1,0 +1,1 @@
+"""Independent QA agent package (P0-4). See app.qa.agent and app.qa.worker."""

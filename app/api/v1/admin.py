@@ -6,7 +6,7 @@ transitions here: refund decisions belong to the Java after-sales state
 machine and its audited action endpoints.
 """
 from datetime import datetime, timezone
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
@@ -17,7 +17,9 @@ from sqlmodel import desc, select
 from app.core.database import async_session_maker
 from app.core.field_encryption import decrypt_internal_note, encrypt_internal_note
 from app.core.security import get_admin_user_id
+from app.events.agent_outbox import queue_handoff_returned
 from app.models.message import MessageCard, MessageStatus, MessageType
+from app.models.qa import QaReview
 from app.models.support_operator import SupportOperator
 from app.models.thread_assignment import ThreadAssignment, ThreadMode
 from app.services.handoff import current_assignment, status_payload
@@ -247,6 +249,9 @@ async def return_thread_to_agent(thread_id: str, admin_id: int = Depends(get_adm
         assignment.reason = None
         assignment.updated_at = datetime.now(timezone.utc).replace(tzinfo=None)
         await _record_system_event(session, thread_id, admin_id, "本次人工接待已结束，您可以继续咨询智能客服。", "returned_to_agent")
+        # P0-4: durable QA trigger in the same transaction as the transition.
+        # If the commit rolls back, the event vanishes with it.
+        queue_handoff_returned(session, thread_id, admin_id)
         await session.commit()
         await session.refresh(assignment)
         return _assignment_response(assignment)
@@ -330,3 +335,75 @@ async def transfer_thread(
         await session.commit()
         await session.refresh(assignment)
         return _assignment_response(assignment)
+
+
+# ---------- P0-4: read-only QA panel + human review marks ----------
+# QA results are internal operator data: admin session required, never exposed
+# to customer endpoints. The panel is read-only except the reviewed/misjudged
+# mark; the QA agent itself never executes business actions.
+
+
+class QaMarkRequest(BaseModel):
+    mark: Literal["reviewed", "misjudged"]
+
+
+def _qa_payload(row: QaReview) -> Dict[str, Any]:
+    return {
+        "id": row.id,
+        "event_id": row.event_id,
+        "thread_id": row.thread_id,
+        "status": row.status,
+        "summary": row.summary,
+        "category": row.category,
+        "sentiment": row.sentiment,
+        "risk_level": row.risk_level,
+        "sop_findings": row.sop_findings or [],
+        "llm_findings": row.llm_findings or {},
+        "suggested_actions": row.suggested_actions or [],
+        "needs_human_review": row.needs_human_review or [],
+        "policy_refs": row.policy_refs or [],
+        "message_range": row.message_range or {},
+        "reviewed_by": row.reviewed_by,
+        "review_mark": row.review_mark,
+        "reviewed_at": row.reviewed_at.replace(tzinfo=timezone.utc).isoformat() if row.reviewed_at else None,
+        "error_code": row.error_code,
+        "created_at": row.created_at.replace(tzinfo=timezone.utc).isoformat(),
+    }
+
+
+@router.get("/qa-reviews")
+async def list_qa_reviews(thread_id: Optional[str] = None, admin_id: int = Depends(get_admin_user_id)):
+    """Recent QA reviews, optionally filtered to one conversation."""
+    async with async_session_maker() as session:
+        query = select(QaReview).order_by(desc(QaReview.created_at)).limit(50)  # type: ignore
+        if thread_id:
+            query = query.where(QaReview.thread_id == thread_id)
+        rows = (await session.exec(query)).all()
+    return [_qa_payload(row) for row in rows]
+
+
+@router.get("/qa-reviews/{review_id}")
+async def get_qa_review(review_id: int, admin_id: int = Depends(get_admin_user_id)):
+    async with async_session_maker() as session:
+        row = (await session.exec(select(QaReview).where(QaReview.id == review_id))).first()
+    if not row:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="QA review not found")
+    return _qa_payload(row)
+
+
+@router.post("/qa-reviews/{review_id}/mark")
+async def mark_qa_review(review_id: int, request: QaMarkRequest, admin_id: int = Depends(get_admin_user_id)):
+    """Human verification mark only; no business action is triggered."""
+    async with async_session_maker() as session:
+        row = (await session.exec(
+            select(QaReview).where(QaReview.id == review_id).with_for_update()
+        )).first()
+        if not row:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="QA review not found")
+        row.reviewed_by = admin_id
+        row.review_mark = request.mark
+        row.reviewed_at = datetime.now(timezone.utc).replace(tzinfo=None)
+        row.updated_at = row.reviewed_at
+        await session.commit()
+        await session.refresh(row)
+        return _qa_payload(row)

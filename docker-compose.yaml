@@ -183,6 +183,25 @@ services:
       RABBITMQ_URL: amqp://${RABBITMQ_DEFAULT_USER:?Set RABBITMQ_DEFAULT_USER in .env before starting Compose}:${RABBITMQ_DEFAULT_PASS:?Set RABBITMQ_DEFAULT_PASS in .env before starting Compose}@rabbitmq:5672//
     restart: unless-stopped
 
+  # P0-4: independent QA agent worker (own process, own graph, own prompt).
+  qa_worker:
+    build: .
+    container_name: ecommerce_qa_worker
+    command: python -m app.qa.worker
+    depends_on:
+      db:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      RABBITMQ_URL: amqp://${RABBITMQ_DEFAULT_USER:?Set RABBITMQ_DEFAULT_USER in .env before starting Compose}:${RABBITMQ_DEFAULT_PASS:?Set RABBITMQ_DEFAULT_PASS in .env before starting Compose}@rabbitmq:5672//
+    restart: unless-stopped
+
   agent_bff:
     build:
       context: ./apps

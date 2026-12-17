@@ -15,6 +15,7 @@ from app.models.knowledge import KnowledgeChunk
 from app.models.message import MessageCard
 from app.models.support_operator import SupportOperator
 from app.models.inbox import InboxEvent
+from app.models.qa import AgentOutboxEvent, QaReview
 # ==========================================
 
 config = context.config
