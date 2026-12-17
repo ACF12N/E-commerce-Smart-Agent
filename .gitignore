@@ -12,3 +12,6 @@ data/*.pdf
 data/*.md
 !data/shipping_policy.md  # 允许保留一个示例文件
 .pytest_cache/
+
+# third-project intermediates
+.temp/
