@@ -25,6 +25,7 @@ class CommerceClient:
         re.compile(r"^/agent/commerce/identity$"),
         re.compile(r"^/agent/commerce/orders/\d+$"),
         re.compile(r"^/agent/commerce/orders/\d+/logistics$"),
+        re.compile(r"^/agent/commerce/orders/\d+/refund-lines$"),
         re.compile(r"^/agent/commerce/after-sales/\d+$"),
         re.compile(r"^/agent/commerce/products/search$"),
         re.compile(r"^/agent/commerce/products/\d+$"),
@@ -81,6 +82,13 @@ class CommerceClient:
             raise CommerceAPIError("Commerce returned an invalid logistics response")
         return data
 
+    async def get_refund_lines(self, order_id: int) -> list[dict[str, Any]]:
+        """Read-only remaining refundable quantity per order line (Java projection)."""
+        data = await self._request("GET", f"/agent/commerce/orders/{order_id}/refund-lines")
+        if not isinstance(data, list) or not all(isinstance(item, dict) for item in data):
+            raise CommerceAPIError("Commerce returned an invalid refund-lines response")
+        return data
+
     async def get_after_sale_status(self, after_sale_id: int) -> dict[str, Any]:
         data = await self._request("GET", f"/agent/commerce/after-sales/{after_sale_id}")
         if not isinstance(data, dict):
@@ -132,6 +140,8 @@ class CommerceClient:
     def _tool_name(path: str) -> str:
         if path.endswith("/logistics"):
             return "get_logistics"
+        if path.endswith("/refund-lines"):
+            return "get_refund_lines"
         if "/after-sales/" in path:
             return "get_after_sale_status"
         if path.endswith("/products/search"):

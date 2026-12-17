@@ -16,6 +16,7 @@ from app.core.database import init_db
 from app.graph.workflow import compile_app_graph
 import app.graph.workflow as workflow_module
 from app.api.v1.admin import router as admin_router
+from app.api.v1.after_sales import router as after_sales_router
 from app.services.handoff import expire_waiting_threads
 
 @asynccontextmanager
@@ -55,6 +56,7 @@ configure_telemetry(app)
 app.include_router(auth_router, prefix=settings.API_V1_STR, tags=["Auth"])  # v4.0 新增
 app.include_router(chat_router, prefix=settings.API_V1_STR, tags=["Chat"])
 app.include_router(admin_router, prefix=settings.API_V1_STR, tags=["Admin"])
+app.include_router(after_sales_router, prefix=settings.API_V1_STR, tags=["AfterSales"])
 
 
 @app.get("/health")
@@ -71,7 +73,8 @@ async def health_check():
             "退款预览确认交接",
             "人工会话工作台",
             "实时状态同步",
-            "管理端只读会话审计"
+            "管理端只读会话审计",
+            "售后资格确定性规则层"
         ]
     }
 
