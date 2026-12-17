@@ -19,6 +19,7 @@ from app.core.field_encryption import decrypt_internal_note, encrypt_internal_no
 from app.core.security import get_admin_user_id
 from app.events.agent_outbox import queue_handoff_returned
 from app.models.message import MessageCard, MessageStatus, MessageType
+from app.models.lead import SalesLead
 from app.models.qa import QaReview
 from app.models.support_operator import SupportOperator
 from app.models.thread_assignment import ThreadAssignment, ThreadMode
@@ -407,3 +408,37 @@ async def mark_qa_review(review_id: int, request: QaMarkRequest, admin_id: int =
         await session.commit()
         await session.refresh(row)
         return _qa_payload(row)
+
+
+# ---------- P0-5: read-only sales lead panel ----------
+# Internal operator data only: admin session required. Contact values are
+# returned masked; ciphertext never leaves the database layer. There is no
+# customer-facing lead endpoint, so members can never read each other's leads.
+
+
+def _lead_payload(row: SalesLead) -> Dict[str, Any]:
+    return {
+        "id": row.id,
+        "thread_id": row.thread_id,
+        "product_id": row.product_id,
+        "category": row.category,
+        "budget_min": row.budget_min,
+        "budget_max": row.budget_max,
+        "usage": row.usage,
+        "need_summary": row.need_summary,
+        "status": row.status,
+        "contact_masked": row.contact_masked,
+        "has_contact": bool(row.contact_ciphertext),
+        "consent_at": row.consent_at.replace(tzinfo=timezone.utc).isoformat() if row.consent_at else None,
+        "created_at": row.created_at.replace(tzinfo=timezone.utc).isoformat(),
+    }
+
+
+@router.get("/leads")
+async def list_sales_leads(admin_id: int = Depends(get_admin_user_id)):
+    """Recent guided-selling leads with masked contact only."""
+    async with async_session_maker() as session:
+        rows = (await session.exec(
+            select(SalesLead).order_by(desc(SalesLead.updated_at)).limit(100)  # type: ignore
+        )).all()
+    return [_lead_payload(row) for row in rows]

@@ -288,6 +288,10 @@ async def generate(state: AgentState) -> dict:
     notes = state.get("policy_version_notes") or []
     if notes:
         answer += "\n\n" + "\n".join(notes)
+    # P0-5: deterministic lead follow-up (missing usage/budget, or the
+    # no-consent privacy notice). Never asks for contact information.
+    if followup := state.get("lead_followup"):
+        answer += "\n\n" + followup
     return {"answer": answer}
 
 
@@ -450,6 +454,20 @@ def _requests_logistics(question: str) -> bool:
 
 
 async def guide(state: AgentState) -> dict:
+    """Guided selling + minimal lead capture (P0-5).
+
+    The commerce search core is unchanged; lead capture is a fail-soft side
+    layer that never blocks shopping advice and never asks for contact info.
+    """
+    from app.services.leads import capture_lead_safe
+    result = await _guide_core(state)
+    extras = await capture_lead_safe(state, result)
+    if extras:
+        result.update(extras)
+    return result
+
+
+async def _guide_core(state: AgentState) -> dict:
     """Guided selling: search published products through the Java read API."""
     page_context = state.get("page_context") or {}
     product_id = int(page_context["product_id"]) if page_context.get("kind") == "product" else _requested_product_id(state["question"])

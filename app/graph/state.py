@@ -18,6 +18,9 @@ class AgentState(TypedDict):
 
     # 政策版本裁决说明（确定性生成，generate 末尾追加，保证旧版失效声明不依赖模型）
     policy_version_notes: List[str]
+
+    # P0-5 导购线索：缺失用途/预算时的澄清问题或未同意联系方式的隐私提示
+    lead_followup: Optional[str]
     
     # 查到的订单数据 
     order_data: Optional[dict]

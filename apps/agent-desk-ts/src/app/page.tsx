@@ -64,6 +64,7 @@ export default function AgentDesk() {
   const [query, setQuery] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [showLeads, setShowLeads] = useState(false);
   const version = useRef(0);
   function choose(id: string) {
     select(id);
@@ -134,7 +135,8 @@ export default function AgentDesk() {
       ? (a.expires_at ?? "").localeCompare(b.expires_at ?? "")
       : Number(b.mode === "pending_human") - Number(a.mode === "pending_human"));
   return <QueueClock>
-    <header>{brand}<button onClick={logout}><Icon name="exit"/>退出</button></header>
+    <header>{brand}<button onClick={() => setShowLeads(!showLeads)}><Icon name="search"/>导购线索</button><button onClick={logout}><Icon name="exit"/>退出</button></header>
+    {showLeads && <LeadsPanel onClose={() => setShowLeads(false)}/>}
     <main className={"desk" + (current ? " chosen" : "")}>
       <nav aria-label="会话队列">
         <div className="row"><h2>会话队列 <small>{threads.length}</small></h2>
@@ -207,6 +209,38 @@ function QaPanel({ threadId }: { threadId: string }) {
       </div>
       <small>质检建议不触发退款、处罚或给顾客发消息。</small>
     </>}
+  </section>;
+}
+
+type Lead = {
+  id: number; thread_id: string; category?: string | null; usage?: string | null;
+  budget_min?: string | null; budget_max?: string | null; need_summary: string; status: string;
+  contact_masked?: string | null; has_contact: boolean; consent_at?: string | null; created_at: string;
+};
+// P0-5 read-only lead panel: anonymous intent by default; contact shown masked
+// only after the customer's explicit consent. No outreach actions exist here.
+function LeadsPanel({ onClose }: { onClose: () => void }) {
+  const [leads, setLeads] = useState<Lead[]>([]);
+  const [error, setError] = useState(false);
+  useEffect(() => {
+    fetch("/api/leads", { cache: "no-store" }).then(async r => {
+      if (!r.ok) throw Error();
+      setLeads(await r.json());
+    }).catch(() => setError(true));
+  }, []);
+  return <section className="welcome" aria-label="导购线索">
+    <div className="row"><h2><Icon name="search"/>导购线索（只读）</h2><button className="more" onClick={onClose}>关闭</button></div>
+    {error && <p role="alert">线索加载失败，请稍后重试。</p>}
+    {!error && !leads.length && <p className="empty">暂无线索；顾客表达购买意向后自动记录匿名意向。</p>}
+    <ul>{leads.map(l => <li key={l.id}>
+      <span className="row"><strong>会话 {l.thread_id.slice(-6)}</strong><time>{time(l.created_at)}</time></span>
+      <span className="preview">{l.need_summary || "（无摘要）"}</span>
+      <span className="line">
+        <small>{[l.category, l.usage, l.budget_min ? "预算 " + l.budget_min + (l.budget_max && l.budget_max !== l.budget_min ? "-" + l.budget_max : "") : null].filter(Boolean).join(" · ") || "意向待澄清"}</small>
+        <small>{l.has_contact ? "已同意联系 " + (l.contact_masked ?? "") : "匿名意向"}</small>
+      </span>
+    </li>)}</ul>
+    <small>联系方式仅在顾客显式同意后加密保存，此处脱敏展示；不发送营销消息、不自动外呼。</small>
   </section>;
 }
 
