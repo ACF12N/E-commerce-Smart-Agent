@@ -166,6 +166,18 @@ async def test_wait_lifecycle_and_stale_actions(monkeypatch):
     monkeypatch.setattr(chat, "check_rate_limit", AsyncMock())
     request = chat.RequestHuman(thread_id="demo")
     monkeypatch.setattr(chat, "desk_presence", AsyncMock(return_value="busy"))
+    # Deterministic advancing clock (test-only fix, upstream defect reproduced
+    # on baseline 647f9f6 at 2/15 runs): on coarse-grained system clocks two
+    # request_human calls can share one timestamp, so the stale cancel below
+    # accidentally matches the second deadline and ends the new wait.
+    clock = {"now": handoff.utc_now()}
+
+    def tick():
+        clock["now"] += timedelta(seconds=1)
+        return clock["now"]
+
+    monkeypatch.setattr(handoff, "utc_now", tick)
+    monkeypatch.setattr(chat, "utc_now", tick)
     first = await chat.request_human(request, 1)
     assert "正在接待" in events[-1].content["message"]
     assert first == await chat.request_human(request, 1) == await chat.handoff_status("demo", 1)

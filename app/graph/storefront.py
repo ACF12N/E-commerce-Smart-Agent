@@ -116,7 +116,9 @@ def customer_message(state: dict) -> dict:
         result["card"] = card
     sources = []
     for chunk in state.get("context") or []:
-        match = re.search(r"\[citation source=([\w .\u4e00-\u9fff-]{1,80}); version=([\w.-]{1,30});", chunk)
+        # Versioned policy citations carry policy_id/section between source
+        # and version; legacy citations keep the original two-field shape.
+        match = re.search(r"\[citation source=([\w .一-鿿-]{1,80}); (?:policy_id=[^;\]]+; )?version=([\w.-]{1,30});", chunk)
         if match and match.group() in state["answer"]:
             sources.append(f"{match[1]}（{match[2]}）")
     if sources:

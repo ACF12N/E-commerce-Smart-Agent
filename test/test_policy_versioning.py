@@ -284,3 +284,30 @@ def test_etl_invalid_frontmatter_raises_before_any_db_work():
     docs = [SimpleNamespace(page_content="---\nversion: v1\n---\n正文", metadata={})]
     with pytest.raises(PolicyMetadataError):
         prepare_chunk_units("bad.md", docs)
+
+
+# ---------- regressions found by the P0-6 evaluation ----------
+
+def test_release_beats_prerelease_on_same_effective_date():
+    release = _chunk(2, "xc-opened-used-v2.md", "v2", policy_id="XC-OPENED", effective_from="2026-11-01")
+    prerelease = _chunk(11, "xc-opened-used-v2beta.md", "v2-beta", policy_id="XC-OPENED", effective_from="2026-11-01")
+    # Retrieval order must not matter; plain string sort would pick v2-beta.
+    for rows in ([(prerelease, 0.1), (release, 0.2)], [(release, 0.2), (prerelease, 0.1)]):
+        result = arbitrate_versions(rows, NOW)
+        assert result.selected == [release]
+
+
+def test_product_detail_projection_tolerates_null_payload():
+    from app.graph.nodes import product_detail_projection
+    assert product_detail_projection(None) is None
+    assert product_detail_projection({}) is None
+
+
+def test_customer_message_public_sources_for_versioned_citation():
+    from app.graph.storefront import customer_message
+    chunk = _chunk(2, "xc-opened-used-v2.md", "v2", policy_id="XC-OPENED",
+                   effective_from="2026-11-01", section="除外情形")
+    citation = format_citation(chunk)
+    answer = "拆封手机不支持无理由退货。\n\nSources:\n" + citation
+    result = customer_message({"answer": answer, "context": [chunk.content + "\n" + citation]})
+    assert result["public_sources"] == ["xc-opened-used-v2.md（v2）"]

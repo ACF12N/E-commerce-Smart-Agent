@@ -105,6 +105,8 @@ def product_projection(product: dict) -> dict:
 
 def product_detail_projection(payload: dict) -> Optional[dict]:
     """Retain a minimal, current product/SKU view for model context."""
+    if not isinstance(payload, dict):
+        return None
     product = payload.get("product")
     if not isinstance(product, dict):
         return None

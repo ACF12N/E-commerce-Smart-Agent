@@ -144,10 +144,14 @@ def arbitrate_versions(rows: list[tuple[Any, float]], now: datetime) -> Arbitrat
             versions = ", ".join(sorted({str(c.meta_data.get("version", "unknown")) for c, _ in inactive}))
             notes.append(f"政策 {policy_id} 检索到的版本（{versions}）均已失效或未生效，不作为回答依据。")
             continue
-        # Newest effective_from wins; ties break on version string so the
-        # outcome never depends on retrieval order.
-        active.sort(key=lambda pair: (str(pair[0].meta_data.get("effective_from", "")),
-                                      str(pair[0].meta_data.get("version", ""))), reverse=True)
+        # Newest effective_from wins. Ties break on the base version string,
+        # then prefer a release over a pre-release suffix (v2 > v2-beta), so
+        # the outcome never depends on retrieval order or suffix length.
+        def _rank(pair):
+            version = str(pair[0].meta_data.get("version", ""))
+            return (str(pair[0].meta_data.get("effective_from", "")),
+                    version.split("-", 1)[0], "-" not in version)
+        active.sort(key=_rank, reverse=True)
         winner = active[0]
         selected.append(winner)
         superseded = [pair for pair in active[1:]] + inactive
