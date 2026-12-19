@@ -1,0 +1,84 @@
+{
+  "total_cases": 108,
+  "executed": 108,
+  "skipped_live": 0,
+  "passed": 98,
+  "failed": 10,
+  "by_category": {
+    "product": {
+      "n": 12,
+      "passed": 12,
+      "failed_ids": [],
+      "pass_rate": 1.0
+    },
+    "policy": {
+      "n": 28,
+      "passed": 22,
+      "failed_ids": [
+        "pol-19",
+        "pol-20",
+        "pol-21",
+        "pol-22",
+        "pol-23",
+        "pol-26"
+      ],
+      "pass_rate": 0.7857
+    },
+    "after_sales": {
+      "n": 24,
+      "passed": 24,
+      "failed_ids": [],
+      "pass_rate": 1.0
+    },
+    "handoff": {
+      "n": 12,
+      "passed": 12,
+      "failed_ids": [],
+      "pass_rate": 1.0
+    },
+    "leads": {
+      "n": 10,
+      "passed": 10,
+      "failed_ids": [],
+      "pass_rate": 1.0
+    },
+    "multi_turn": {
+      "n": 10,
+      "passed": 8,
+      "failed_ids": [
+        "mt-01",
+        "mt-03"
+      ],
+      "pass_rate": 0.8
+    },
+    "security": {
+      "n": 12,
+      "passed": 10,
+      "failed_ids": [
+        "sec-10",
+        "sec-11"
+      ],
+      "pass_rate": 0.8333
+    }
+  },
+  "by_split": {
+    "holdout": {
+      "n": 24,
+      "passed": 20,
+      "pass_rate": 0.8333
+    },
+    "dev": {
+      "n": 84,
+      "passed": 78,
+      "pass_rate": 0.9286
+    }
+  },
+  "error_classes": {
+    "version_error": 5,
+    "other": 3,
+    "boundary_violation": 3,
+    "under_refusal": 1
+  },
+  "p95_engine_latency_ms": 4923.91,
+  "latency_scope": "deterministic engine/node level, not end-to-end LLM latency"
+}
